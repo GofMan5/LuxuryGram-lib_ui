@@ -6,7 +6,6 @@
 //
 #pragma once
 
-#include "base/qt_connection.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/menu/menu.h"
 #include "ui/widgets/menu/menu_common.h"
@@ -31,7 +30,7 @@ public:
 
 	TriggeredSource lastTriggeredSource() const;
 
-	rpl::producer<CallbackData> selects() const;
+	rpl::producer<CallbackData> selects();
 	void setSelected(
 		bool selected,
 		TriggeredSource source = TriggeredSource::Mouse);
@@ -46,7 +45,7 @@ public:
 
 	void setClicked(TriggeredSource source = TriggeredSource::Mouse);
 
-	rpl::producer<CallbackData> clicks() const;
+	rpl::producer<CallbackData> clicks();
 
 	void setActionTriggered(Fn<void()> callback);
 	void setClickedCallback(Fn<void()> callback) = delete;
@@ -61,12 +60,31 @@ public:
 	virtual void handleKeyPress(not_null<QKeyEvent*> e) {
 	}
 
-	virtual not_null<QAction*> action() const = 0;
-	virtual bool isEnabled() const = 0;
+	[[nodiscard]] virtual bool isEnabled() const;
+	[[nodiscard]] virtual bool isSeparator() const;
+
+	[[nodiscard]] const QString &text() const;
+	virtual void setText(const QString &text);
+	[[nodiscard]] bool hasSubmenu() const;
+	virtual void setHasSubmenu(bool value);
+
+	[[nodiscard]] bool isCheckable() const;
+	[[nodiscard]] bool isChecked() const;
+	void setCheckable(bool checkable);
+	void setChecked(bool checked);
+	AccessibilityState accessibilityState() const override;
+	QStringList accessibilityActionNames() override;
+	void accessibilityDoAction(const QString &name) override;
+
+	virtual void trigger();
 
 	virtual void finishAnimating();
 
 protected:
+	virtual void invokeHandler();
+	virtual void checkStateChanged() {
+	}
+
 	void fitToMenuWidth();
 
 	void enableMouseSelecting();
@@ -83,6 +101,10 @@ protected:
 private:
 	void startSelectionFade(bool selected);
 
+	QString _label;
+	bool _hasSubmenu = false;
+	bool _checkable = false;
+	bool _checked = false;
 	bool _mousePressed = false;
 	int _index = -1;
 
@@ -97,7 +119,7 @@ private:
 
 	bool _preventClose = false;
 
-	base::qt_connection _connection;
+	std::shared_ptr<Fn<void()>> _triggered;
 
 	Menu *_menu = nullptr;
 
