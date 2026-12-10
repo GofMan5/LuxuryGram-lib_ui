@@ -8,6 +8,7 @@
 
 #include "base/algorithm.h"
 #include "base/debug_log.h"
+#include "base/flat_set.h"
 #include "base/base_file_utilities.h"
 #include "ui/text/text_shaper.h"
 
@@ -325,6 +326,55 @@ struct Metrics {
 	}
 }
 
+#ifdef Q_OS_WIN
+void EnsureWindowsUnicodeFallbacks(const QString &family) {
+	const auto key = family.trimmed().toLower();
+	if (key.isEmpty()) {
+		return;
+	}
+	static auto Processed = base::flat_set<QString>();
+	if (!Processed.insert(key).second) {
+		return;
+	}
+	static const auto Installed = [] {
+		auto set = base::flat_set<QString>();
+		for (const auto &entry : QFontDatabase::families()) {
+			set.insert(entry.trimmed().toLower());
+		}
+		return set;
+	}();
+	static const auto kCandidates = QStringList{
+		// https://qt-project.atlassian.net/browse/QTBUG-134052
+		u"Ebrima"_q,
+		// https://qt-project.atlassian.net/browse/QTBUG-94756
+		u"Nirmala UI"_q,
+		// Rare scripts (Bamum Supplement, Linear A, Tai Tham, symbols/math).
+		u"Segoe UI Historic"_q,
+		u"Sans Serif Collection"_q,
+		u"Segoe UI Symbol"_q,
+		u"Cambria Math"_q,
+	};
+	const auto existing = QFont::substitutes(family);
+	auto existingLower = base::flat_set<QString>();
+	for (const auto &entry : existing) {
+		existingLower.insert(entry.trimmed().toLower());
+	}
+	auto toAppend = QStringList();
+	for (const auto &candidate : kCandidates) {
+		const auto candidateKey = candidate.trimmed().toLower();
+		if (candidateKey == key
+			|| !Installed.contains(candidateKey)
+			|| existingLower.contains(candidateKey)) {
+			continue;
+		}
+		toAppend.push_back(candidate);
+	}
+	if (!toAppend.isEmpty()) {
+		QFont::insertSubstitutions(family, toAppend);
+	}
+}
+#endif // Q_OS_WIN
+
 [[nodiscard]] FontResolveResult ResolveFont(
 		const QString &family,
 		FontFlags flags,
@@ -345,6 +395,11 @@ struct Metrics {
 	} else {
 		font.setFamily("Open Sans"_q);
 	}
+#ifdef Q_OS_WIN
+	if (!monospace) {
+		EnsureWindowsUnicodeFallbacks(font.family());
+	}
+#endif // Q_OS_WIN
 	font.setPixelSize(size);
 
 	const auto adjust = (overriden || system);
@@ -418,12 +473,7 @@ void StartFonts() {
 	QFont::insertSubstitution(name, u"Vazirmatn UI NL"_q);
 
 #ifdef Q_OS_WIN
-	QFont::insertSubstitutions(name, {
-		// https://qt-project.atlassian.net/browse/QTBUG-134052
-		u"Ebrima"_q,
-		// https://qt-project.atlassian.net/browse/QTBUG-94756
-		u"Nirmala UI"_q,
-	});
+	EnsureWindowsUnicodeFallbacks(name);
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	const auto list = QStringList{
 		u"STIXGeneral"_q,
